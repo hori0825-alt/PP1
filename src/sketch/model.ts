@@ -121,6 +121,11 @@ export interface SketchSettings {
   trimPolicy: TrimPolicy;
   /** auto のとき、この距離 (mm) 以上は糸切り */
   trimDistance: number;
+  /**
+   * 設定の形式の版。2 から: 糸切りの距離の既定を 10mm → 2mm に
+   * (同じ色でも、見える渡りは自動で糸切りする)
+   */
+  settingsRev?: number;
   /** キャンバス (刺繍する範囲) の幅・高さ (mm)。PP1 の枠は最大 100×100 */
   canvasW: number;
   canvasH: number;
@@ -152,7 +157,8 @@ export const DEFAULT_SETTINGS: SketchSettings = {
   fillAngle: 45,
   underlay: true,
   trimPolicy: "auto",
-  trimDistance: 10,
+  trimDistance: 2,
+  settingsRev: 2,
   canvasW: 100,
   canvasH: 100,
   underlayImage: null,
@@ -215,10 +221,16 @@ function parseDocObject(raw: Partial<SketchDoc>): SketchDoc {
   if (raw.app !== "pp1-sketch" || !Array.isArray(raw.layers)) {
     throw new Error("PP1 Sketch のファイルではありません");
   }
+  const settings = { ...DEFAULT_SETTINGS, ...(raw.settings ?? {}) };
+  // 以前の既定 (10mm 未満は渡り糸のまま) で保存された作品は、新しい既定 (見える渡りは糸切り) にする
+  if ((raw.settings?.settingsRev ?? 1) < 2) {
+    if (settings.trimDistance === 10) settings.trimDistance = 2;
+    settings.settingsRev = 2;
+  }
   return {
     app: "pp1-sketch",
     version: 1,
     layers: raw.layers,
-    settings: { ...DEFAULT_SETTINGS, ...(raw.settings ?? {}) },
+    settings,
   };
 }

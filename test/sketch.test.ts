@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { bucketFill } from "../src/sketch/bucket";
 import { compileSketch, flattenPlan, planOrder } from "../src/sketch/compile";
-import { newDoc, newLayer, uid, type FillEl, type SketchDoc, type StrokeEl, type ThreadRef } from "../src/sketch/model";
+import { newDoc, newLayer, parseDoc, uid, type FillEl, type SketchDoc, type StrokeEl, type ThreadRef } from "../src/sketch/model";
 import { validatePlan } from "../src/export/validate";
 import { writePes } from "../src/export/pes";
 import { writeDst } from "../src/export/dst";
@@ -141,11 +141,28 @@ describe("compileSketch: 糸切り", () => {
     expect(second.join).toBe("walk");
   });
 
-  it("隠れない遠い渡りは糸切り、近い渡りは渡り糸 (auto)", () => {
+  it("同じ色でも、隠れない渡りは自動で糸切り (auto)。ごく近い (2mm 未満) ならつなぎ縫い", () => {
     const near = compileSketch(docWith([line(-10, 0, -3, 0, 2), line(3, 0, 10, 0, 2)]));
-    expect(near.seq[1].join).toBe("jump");
+    expect(near.seq[1].join).toBe("trim");
     const far = compileSketch(docWith([line(-40, 0, -30, 0, 2), line(30, 0, 40, 0, 2)]));
     expect(far.seq[1].join).toBe("trim");
+    const touching = compileSketch(docWith([line(-10, 0, -0.5, 0, 2), line(0.5, 0, 10, 0, 2)]));
+    expect(touching.seq[1].join).toBe("walk");
+  });
+
+  it("糸切りの距離を広げると、それより近い渡りは渡り糸のまま", () => {
+    const doc = docWith([line(-10, 0, -3, 0, 2), line(3, 0, 10, 0, 2)]);
+    doc.settings.trimDistance = 10;
+    expect(compileSketch(doc).seq[1].join).toBe("jump");
+  });
+
+  it("以前の既定 (10mm) で保存された作品は、新しい既定 (2mm) で開く", () => {
+    const old = JSON.stringify({ app: "pp1-sketch", version: 1, layers: [], settings: { trimDistance: 10 } });
+    expect(parseDoc(old).settings.trimDistance).toBe(2);
+    const custom = JSON.stringify({ app: "pp1-sketch", version: 1, layers: [], settings: { trimDistance: 7 } });
+    expect(parseDoc(custom).settings.trimDistance).toBe(7);
+    const current = JSON.stringify({ app: "pp1-sketch", version: 1, layers: [], settings: { trimDistance: 10, settingsRev: 2 } });
+    expect(parseDoc(current).settings.trimDistance).toBe(10);
   });
 
   it("trimPolicy=fewer は隠れない渡りも糸切りしない", () => {

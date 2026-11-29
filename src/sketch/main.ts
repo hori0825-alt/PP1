@@ -75,7 +75,7 @@ import {
   type Vec,
 } from "./model";
 
-const SKETCH_VERSION = "1.4.0";
+const SKETCH_VERSION = "1.5.0";
 const STITCH_LIMIT = 12000;
 const SAVE_KEY = "pp1-sketch:doc";
 const UNDERLAY_KEY = "pp1-sketch:underlay";
@@ -2455,7 +2455,7 @@ function bindSetting(id: string, apply: (el: HTMLInputElement & HTMLSelectElemen
 }
 bindSetting("setName", (el) => (doc.settings.name = el.value.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 8) || "SKETCH"));
 bindSetting("setTrim", (el) => (doc.settings.trimPolicy = el.value as SketchDoc["settings"]["trimPolicy"]));
-bindSetting("setTrimDist", (el) => (doc.settings.trimDistance = Math.min(60, Math.max(3, Number(el.value) || 10))));
+bindSetting("setTrimDist", (el) => (doc.settings.trimDistance = Math.min(60, Math.max(2, Number(el.value) || 2))));
 bindSetting("setAngle", (el) => (doc.settings.fillAngle = ((Number(el.value) % 180) + 180) % 180));
 bindSetting("setUnderlay", (el) => (doc.settings.underlay = el.checked));
 bindSetting("setDensity", (el) => {

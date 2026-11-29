@@ -225,7 +225,7 @@ function fillsFromStitches(pts: Vec[], color: ThreadRef): FillEl[] {
   }));
 }
 
-function erode(src: Uint8Array, N: number, r: number): Uint8Array {
+export function erode(src: Uint8Array, N: number, r: number): Uint8Array {
   const inv = new Uint8Array(src.length);
   for (let i = 0; i < src.length; i++) inv[i] = src[i] ? 0 : 1;
   const d = dilate(inv, N, r, null);

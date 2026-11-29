@@ -105,13 +105,13 @@
           </label>
           <label>糸切り
             <select id="setTrim">
-              <option value="auto">おまかせ (隠れる渡りはつなぐ)</option>
-              <option value="fewer">少なく (渡り糸を残す)</option>
+              <option value="auto">おまかせ (隠れる移動はつなぎ縫い・見える移動は糸切り)</option>
+              <option value="fewer">糸切りを少なく (渡り糸を残す)</option>
               <option value="always">渡り糸を残さない</option>
             </select>
           </label>
-          <label>糸切りする距離 (mm)
-            <input id="setTrimDist" type="number" min="3" max="60" step="1" />
+          <label>この距離 (mm) 以上の渡りは糸切り
+            <input id="setTrimDist" type="number" min="2" max="60" step="1" />
           </label>
           <label>密度
             <select id="setDensity">
