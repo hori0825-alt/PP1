@@ -49,6 +49,7 @@ import {
   type Box,
   type NodeRef,
 } from "./edit";
+import { mergeFillIntoLayer } from "./merge";
 import { encodeEmbedded, importPes } from "./pesio";
 import { getBitmap, getImageData, loadStoredImages, putImage, readImageFile, removeUnusedImages } from "./images";
 import {
@@ -75,7 +76,7 @@ import {
   type Vec,
 } from "./model";
 
-const SKETCH_VERSION = "1.5.0";
+const SKETCH_VERSION = "1.6.0";
 const STITCH_LIMIT = 12000;
 const SAVE_KEY = "pp1-sketch:doc";
 const UNDERLAY_KEY = "pp1-sketch:underlay";
@@ -1214,8 +1215,16 @@ function shapeRing(t: "ellipse" | "rect", a: Vec, b: Vec): Vec[] {
 
 function addElement(layer: Layer, el: StitchEl): void {
   beginChange();
-  layer.elements.push(el);
   pushRecent(el.color);
+  if (el.kind === "fill") {
+    // 同じレイヤーの同じ色の塗りとつながれば、1つの塗りに合体する
+    const r = mergeFillIntoLayer(layer.elements, el);
+    layer.elements = r.elements;
+    changed();
+    if (r.joined > 0) toast("同じ色の塗りと一体にしました");
+    return;
+  }
+  layer.elements.push(el);
   changed();
 }
 

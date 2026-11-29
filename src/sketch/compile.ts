@@ -15,6 +15,7 @@ import type { Region } from "../core/region";
 import type { ColorBlock, Point, StitchPlan, StitchRun } from "../core/types";
 import { postprocessRun } from "../stitch/postprocess";
 import { knockOutLayers } from "./knockout";
+import { mergeSameColorFills } from "./merge";
 import { runningStitch } from "../stitch/running";
 import { resamplePolyline, satinAlongPath } from "../stitch/satin";
 import { tatamiFill } from "../stitch/tatami";
@@ -381,8 +382,9 @@ function pathHidden(a: Vec, b: Vec, index: number, color: string, covers: Cover[
 export function compileSketch(doc: SketchDoc): CompileResult {
   const s = doc.settings;
   const warnings: string[] = [];
-  // 重なった塗りは、下になる部分を縫わない (厚くならないように)
-  const units = planOrder(knockOutLayers(doc.layers));
+  // 同じレイヤーの同じ色でつながった塗りは1つの面にまとめ、
+  // 重なった塗りは下になる部分を縫わない (厚くならないように)
+  const units = planOrder(knockOutLayers(mergeSameColorFills(doc.layers)));
   const covers = buildCovers(units);
 
   const blocks: ColorBlock[] = [];
