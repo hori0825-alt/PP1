@@ -242,6 +242,14 @@ input, select { font: inherit; }
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
 }
 .grid button.on { border-color: var(--text); }
+#apDlg { left: 50%; top: 70px; transform: translateX(-50%); width: min(440px, calc(100vw - 24px)); max-height: calc(100vh - 90px); overflow-y: auto; }
+.apRow { display: flex; align-items: center; gap: 8px; margin: 10px 0; font-size: 13px; flex-wrap: wrap; }
+.apRow > span:first-child { min-width: 150px; }
+.apRow input[type="range"] { flex: 1; min-width: 100px; }
+.apRow input[type="number"], .apRow select { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; min-height: 36px; }
+.apRow input[type="number"] { width: 80px; }
+.apVal { min-width: 40px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.apSwatch { width: 22px; height: 22px; border-radius: 50%; box-shadow: 0 0 0 1px var(--line); display: inline-block; }
 #canvasDlg { left: 50%; top: 70px; transform: translateX(-50%); width: min(440px, calc(100vw - 24px)); max-height: calc(100vh - 90px); overflow-y: auto; }
 .cvGroup { margin: 8px 0; }
 .cvGroup small { color: var(--muted); font-size: 12px; }

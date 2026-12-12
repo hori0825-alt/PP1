@@ -49,6 +49,7 @@ import {
   type Box,
   type NodeRef,
 } from "./edit";
+import { autoPunch, type AutoPunchInput } from "./autopunch";
 import { mergeFillIntoLayer } from "./merge";
 import { encodeEmbedded, importPes } from "./pesio";
 import { getBitmap, getImageData, loadStoredImages, putImage, readImageFile, removeUnusedImages } from "./images";
@@ -76,7 +77,7 @@ import {
   type Vec,
 } from "./model";
 
-const SKETCH_VERSION = "1.6.0";
+const SKETCH_VERSION = "1.7.0";
 const STITCH_LIMIT = 12000;
 const SAVE_KEY = "pp1-sketch:doc";
 const UNDERLAY_KEY = "pp1-sketch:underlay";
@@ -2330,7 +2331,10 @@ function renderSelBox(): void {
       body += `<div class="row"><button id="selToLine">線に変換 (${lineLike.length}個)</button></div><p class="note">ランニングの縫い目を、太さや縫い方を変えられる「線」にします。</p>`;
     }
   }
-  if (images.length) body += `<p class="note">位置と大きさを決めたら、レイヤーの 🔒 でロックすると上から描いても動きません。</p>`;
+  if (images.length) {
+    body += `<div class="row"><button id="selAuto">🪄 オートパンチ (線画を刺繍の線に)</button></div>`;
+    body += `<p class="note">位置と大きさを決めたら、レイヤーの 🔒 でロックすると上から描いても動きません。</p>`;
+  }
   box.innerHTML = body;
 
   const edit = (fn: () => void) => {
@@ -2405,6 +2409,7 @@ function renderSelBox(): void {
     });
   }
   box.querySelector("#selDel")?.addEventListener("click", deleteSelected);
+  box.querySelector("#selAuto")?.addEventListener("click", openAutoPunch);
   box.querySelector("#selToLine")?.addEventListener("click", () => {
     edit(() => {
       for (const e of stitchEls) if (stitchesLookLikeLine(e.points)) replaceElement(stitchesToStroke(e));
@@ -2577,6 +2582,130 @@ function docJsonWithImages(): string {
       }
   return JSON.stringify({ ...doc, images });
 }
+
+// ------------------------------------------------------------------ 線画のオートパンチ
+
+/**
+ * オートパンチの対象の画像: 選択中の画像 → 前にオートパンチした画像 → 表示中のいちばん上の画像 →
+ * (結果を見やすくするために下絵を隠していても使えるよう) 非表示も含めたいちばん上の画像
+ */
+function autoPunchTarget(): ImageEl | null {
+  const sel = selectedEls().find((f) => f.el.kind === "image");
+  if (sel) return sel.el as ImageEl;
+  const images: { el: ImageEl; visible: boolean }[] = [];
+  for (const l of doc.layers) for (const e of l.elements) if (e.kind === "image") images.push({ el: e, visible: l.visible });
+  if (images.length === 0) return null;
+  const done = new Set(doc.layers.map((l) => l.autoFrom).filter(Boolean));
+  const prev = [...images].reverse().find((x) => done.has(x.el.id));
+  if (prev) return prev.el;
+  return ([...images].reverse().find((x) => x.visible) ?? images[images.length - 1]).el;
+}
+
+function openAutoPunch(): void {
+  $("menu").hidden = true;
+  if (!autoPunchTarget()) {
+    toast("先に「🖼️ 下絵」で線画の画像を入れてください");
+    return;
+  }
+  $("apColor").style.background = rgb(color);
+  $("apInfo").textContent = "";
+  $("apDlg").hidden = false;
+}
+
+/** 画像を約 0.1mm の画素で読み取り、明るさと mm 座標への変換を返す (画像の回転・反転・拡大縮小に対応) */
+function rasterizeImage(el: ImageEl): AutoPunchInput | null {
+  const bmp = getBitmap(el.imageId, requestDraw);
+  if (!bmp) return null;
+  const wMm = dist(el.p0, el.p1);
+  const hMm = dist(el.p0, el.p2);
+  let cell = 0.1;
+  const maxPx = 1400;
+  if (Math.max(wMm, hMm) / cell > maxPx) cell = Math.max(wMm, hMm) / maxPx;
+  const W = Math.max(8, Math.round(wMm / cell));
+  const H = Math.max(8, Math.round(hMm / cell));
+  const c = document.createElement("canvas");
+  c.width = W;
+  c.height = H;
+  const g = c.getContext("2d", { willReadFrequently: true })!;
+  // 透明な部分は白 (紙) として読む
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, W, H);
+  g.drawImage(bmp, 0, 0, W, H);
+  const data = g.getImageData(0, 0, W, H).data;
+  const gray = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) gray[i] = Math.round(0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2]);
+  const ux = { x: (el.p1.x - el.p0.x) / W, y: (el.p1.y - el.p0.y) / W };
+  const vy = { x: (el.p2.x - el.p0.x) / H, y: (el.p2.y - el.p0.y) / H };
+  return {
+    gray,
+    w: W,
+    h: H,
+    cell: Math.sqrt((wMm / W) * (hMm / H)),
+    toMm: (x, y) => ({ x: el.p0.x + ux.x * x + vy.x * y, y: el.p0.y + ux.y * x + vy.y * y }),
+  };
+}
+
+function runAutoPunch(): void {
+  const img = autoPunchTarget();
+  if (!img) {
+    toast("先に「🖼️ 下絵」で線画の画像を入れてください");
+    return;
+  }
+  const input = rasterizeImage(img);
+  if (!input) {
+    toast("画像を読み込み中です。少し待ってからもう一度実行してください");
+    return;
+  }
+  $("apInfo").textContent = "処理中…";
+  // 「処理中」を表示してから重い処理をする
+  window.setTimeout(() => {
+    const auto = $<HTMLInputElement>("apAuto").checked;
+    const widthSel = $<HTMLSelectElement>("apWidth").value;
+    const res = autoPunch(input, {
+      color: { ...color },
+      threshold: auto ? null : Number($<HTMLInputElement>("apThr").value),
+      fixedWidth: widthSel ? Number(widthSel) : null,
+      minLength: Math.max(0, Number($<HTMLInputElement>("apMin").value) || 0),
+      fillWidth: $<HTMLInputElement>("apFill").checked ? 3 : null,
+    });
+    if (auto) {
+      $<HTMLInputElement>("apThr").value = String(res.threshold);
+      $("apThrVal").textContent = `自動 (${res.threshold})`;
+    }
+    if (res.strokes.length + res.fills.length === 0) {
+      $("apInfo").textContent = "線が見つかりませんでした。「線と見なす濃さ」の自動を外して、右へ (明るい方へ) 動かしてみてください。";
+      return;
+    }
+    beginChange();
+    // 同じ画像から作ったレイヤーがあれば置き換える (なければ一番上に新しく作る)
+    let layer = doc.layers.find((l) => l.autoFrom === img.id);
+    if (!layer) {
+      layer = newLayer("線画 (オートパンチ)");
+      layer.autoFrom = img.id;
+      doc.layers.push(layer);
+    }
+    // 塗りを先 (下) に、線を後 (上) に縫う
+    layer.elements = [...res.fills, ...res.strokes];
+    layer.visible = true;
+    activeLayerId = layer.id;
+    selection = [];
+    if (mode === "stitch") setMode("draw");
+    changed();
+    const msg = `線 ${res.strokes.length} 本${res.fills.length ? `・塗り ${res.fills.length} 個` : ""}を作りました`;
+    $("apInfo").textContent = `${msg}。設定を変えて実行し直すと、このレイヤーが置き換わります。下絵を非表示にすると結果が見やすくなります。`;
+    toast(`${msg} (レイヤー「${layer.name}」)`);
+  }, 30);
+}
+
+$("apAuto").addEventListener("change", () => {
+  const auto = $<HTMLInputElement>("apAuto").checked;
+  $<HTMLInputElement>("apThr").disabled = auto;
+  $("apThrVal").textContent = auto ? "自動" : $<HTMLInputElement>("apThr").value;
+});
+$("apThr").addEventListener("input", () => ($("apThrVal").textContent = $<HTMLInputElement>("apThr").value));
+$("apRun").addEventListener("click", runAutoPunch);
+$("apClose").addEventListener("click", () => ($("apDlg").hidden = true));
+for (const id of ["apBtn", "mAuto"]) $(id).addEventListener("click", openAutoPunch);
 
 // ------------------------------------------------------------------ キャンバスのサイズ
 
@@ -2791,6 +2920,7 @@ document.addEventListener("pointerdown", (e) => {
   const t = e.target as HTMLElement;
   if (!$("menu").hidden && !t.closest("#menu") && !t.closest("#menuBtn")) $("menu").hidden = true;
   if (!$("palette").hidden && !t.closest("#palette") && !t.closest("#colorBtn")) $("palette").hidden = true;
+  if (!$("apDlg").hidden && !t.closest("#apDlg") && !t.closest("#apBtn") && !t.closest("#menu") && !t.closest("#selBox")) $("apDlg").hidden = true;
   if (!$("canvasDlg").hidden && !t.closest("#canvasDlg") && !t.closest("#canvasBtn") && !t.closest("#menu")) $("canvasDlg").hidden = true;
 });
 

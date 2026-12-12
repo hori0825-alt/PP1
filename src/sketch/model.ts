@@ -94,6 +94,8 @@ export interface Layer {
    */
   order: "auto" | "manual";
   elements: Element[];
+  /** オートパンチで作ったレイヤーなら、元にした画像 (ImageEl) の id。実行し直すとこのレイヤーを置き換える */
+  autoFrom?: string;
 }
 
 export type TrimPolicy = "auto" | "fewer" | "always";
