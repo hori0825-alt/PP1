@@ -12,7 +12,7 @@ import { writeDst } from "../export/dst";
 import { writePes } from "../export/pes";
 import { validatePlan } from "../export/validate";
 import { bucketFill } from "./bucket";
-import { compileSketch, flattenPlan, type CompileResult, type FlatStitch, type SeqItem } from "./compile";
+import { compileSketch, flattenPlan, SATIN_MIN, type CompileResult, type FlatStitch, type SeqItem } from "./compile";
 import {
   cleanRing,
   cleanStroke,
@@ -77,7 +77,7 @@ import {
   type Vec,
 } from "./model";
 
-const SKETCH_VERSION = "1.8.2";
+const SKETCH_VERSION = "1.8.3";
 const STITCH_LIMIT = 12000;
 const SAVE_KEY = "pp1-sketch:doc";
 const UNDERLAY_KEY = "pp1-sketch:underlay";
@@ -2333,6 +2333,7 @@ function renderSelBox(): void {
     const w0 = strokes[0].width;
     const same = strokes.every((x) => x.width === w0);
     body += `<label>線の太さ (mm) <input id="selW" type="number" min="0.4" max="7" step="0.1" value="${same ? w0 : ""}" placeholder="いろいろ"></label>`;
+    body += `<label>太さを変える (縫い方はそのまま) <span class="sizeRow"><button id="selThin" class="mini">細く</button><button id="selThick" class="mini">太く</button></span></label>`;
     const st0 = strokes[0].style;
     const sameSt = strokes.every((x) => x.style === st0);
     body += `<label>線の縫い方 <select id="selStyle">${sameSt ? "" : `<option value="" selected>(いろいろ)</option>`}${(
@@ -2406,6 +2407,18 @@ function renderSelBox(): void {
     const v = Math.min(7, Math.max(0.4, Number((e.target as HTMLInputElement).value) || 1));
     edit(() => strokes.forEach((x) => (x.width = v)));
   });
+  // 太さを割合で変える。縫い方が「自動」の線は今の縫い方に固定する (サテンを細くしてもサテンのまま)
+  const scaleWidths = (k: number) =>
+    edit(() =>
+      strokes.forEach((x) => {
+        const st = resolveStrokeStyle(x);
+        if (x.style === "auto") x.style = st;
+        const min = st === "satin" ? SATIN_MIN : 0.3;
+        x.width = Math.round(Math.min(7, Math.max(min, x.width * k)) * 10) / 10;
+      }),
+    );
+  box.querySelector("#selThin")?.addEventListener("click", () => scaleWidths(0.85));
+  box.querySelector("#selThick")?.addEventListener("click", () => scaleWidths(1 / 0.85));
   box.querySelector<HTMLSelectElement>("#selStyle")?.addEventListener("change", (e) => {
     const v = (e.target as HTMLSelectElement).value as StrokeStyle;
     if (v) edit(() => strokes.forEach((x) => (x.style = v)));
@@ -2706,6 +2719,15 @@ function runAutoPunch(): void {
       minLength: Math.max(0, Number($<HTMLInputElement>("apMin").value) || 0),
       fillWidth: $<HTMLInputElement>("apFill").checked ? 1.5 : null,
     });
+    // サテンの太さ: 画像どおり (100%) より細くするときは、サテンのまま細くする
+    const satinK = Number($<HTMLSelectElement>("apSatin").value) || 1;
+    if (satinK !== 1) {
+      for (const st of res.strokes) {
+        if (resolveStrokeStyle(st) !== "satin") continue;
+        st.style = "satin";
+        st.width = Math.round(Math.max(SATIN_MIN, st.width * satinK) * 10) / 10;
+      }
+    }
     if (auto) {
       $<HTMLInputElement>("apThr").value = String(res.threshold);
       $("apThrVal").textContent = `自動 (${res.threshold})`;

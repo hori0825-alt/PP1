@@ -205,6 +205,9 @@ export function planOrder(layers: Layer[]): Unit[] {
 const toU = (v: Vec): Point => ({ x: Math.round(mm(v.x)), y: Math.round(mm(v.y)) });
 const toMm = (p: Point): Vec => ({ x: p.x / 10, y: p.y / 10 });
 
+/** サテンの最小の太さ (mm) */
+export const SATIN_MIN = 0.8;
+
 /** 線を縫う。返り値の run は全て同じ部品 (糸切りなしで連続) */
 function stitchStroke(u: Unit, s: SketchSettings, warnings: string[]): StitchRun[] {
   const el = u.el as StrokeEl;
@@ -250,7 +253,9 @@ function stitchStroke(u: Unit, s: SketchSettings, warnings: string[]): StitchRun
 
   // サテン
   const runs: StitchRun[] = [];
-  const width = Math.min(el.width, 7);
+  // 細すぎるサテンは針穴が近すぎて布が切れやすいので、0.8mm を下限にする
+  const width = Math.max(SATIN_MIN, Math.min(el.width, 7));
+  if (el.width < SATIN_MIN) warnings.push(`サテンは ${SATIN_MIN}mm より細くできないため、${SATIN_MIN}mm で縫います`);
   if (el.width > 7) warnings.push(`線の太さ ${el.width.toFixed(1)}mm はサテン上限 7mm を超えるため 7mm で縫います (太い部分は「塗り」を推奨)`);
   if (s.underlay && width >= 1.5) {
     // 中心下縫い: 行って戻る (出口が入り口に戻るので、本縫いが入り口から始められる)
