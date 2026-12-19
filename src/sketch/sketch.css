@@ -199,6 +199,7 @@ input, select { font: inherit; }
 #layerList .nm small { display: block; color: var(--muted); font-size: 11px; }
 #layerList button { min-height: 40px; width: 40px; padding: 0; font-size: 15px; }
 #layerList .ordBtn { width: auto; padding: 0 6px; font-size: 11px; }
+#layerList .ordBtn.on { background: #e6f4ea; border-color: #34a853; color: #146c2e; }
 #layerList li.hiddenL .nm { opacity: 0.4; }
 
 #seqList li {

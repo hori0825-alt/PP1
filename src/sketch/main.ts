@@ -77,7 +77,7 @@ import {
   type Vec,
 } from "./model";
 
-const SKETCH_VERSION = "1.7.0";
+const SKETCH_VERSION = "1.8.0";
 const STITCH_LIMIT = 12000;
 const SAVE_KEY = "pp1-sketch:doc";
 const UNDERLAY_KEY = "pp1-sketch:underlay";
@@ -2117,6 +2117,18 @@ function renderLayers(): void {
       layer.order = layer.order === "auto" ? "manual" : "auto";
       changed();
     });
+    // 線を糸を切らずに一筆書きで縫う
+    const one = document.createElement("button");
+    one.className = "ordBtn" + (layer.oneStroke ? " on" : "");
+    one.textContent = layer.oneStroke ? "一筆" : "糸切り";
+    one.title = "線の縫い方: 一筆 (糸を切らずに一筆書き) / 糸切り (線ごとに糸を切る)";
+    one.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      beginChange();
+      layer.oneStroke = !layer.oneStroke;
+      changed();
+      toast(layer.oneStroke ? "このレイヤーの線は糸を切らずに一筆書きで縫います" : "このレイヤーの線は線ごとに糸を切って縫います");
+    });
     const lock = document.createElement("button");
     lock.textContent = layer.locked ? "🔒" : "🔓";
     lock.title = "ロック";
@@ -2127,7 +2139,7 @@ function renderLayers(): void {
       changed();
     });
     if (imgOnly) li.append(eye, nm, lock);
-    else li.append(eye, nm, ord, lock);
+    else li.append(eye, nm, ord, one, lock);
     li.addEventListener("click", () => {
       activeLayerId = layer.id;
       renderLayers();
@@ -2618,8 +2630,10 @@ function rasterizeImage(el: ImageEl): AutoPunchInput | null {
   if (!bmp) return null;
   const wMm = dist(el.p0, el.p1);
   const hMm = dist(el.p0, el.p2);
-  let cell = 0.1;
-  const maxPx = 1400;
+  // 元の画像の画素より粗くしない (小さく置いた画像の細い線がつぶれないように、元の 1.5 倍で読む)
+  const nat = Math.max(1, bmp.naturalWidth || bmp.width);
+  let cell = Math.min(0.1, wMm / (nat * 1.5));
+  const maxPx = 2000;
   if (Math.max(wMm, hMm) / cell > maxPx) cell = Math.max(wMm, hMm) / maxPx;
   const W = Math.max(8, Math.round(wMm / cell));
   const H = Math.max(8, Math.round(hMm / cell));
@@ -2666,7 +2680,7 @@ function runAutoPunch(): void {
       threshold: auto ? null : Number($<HTMLInputElement>("apThr").value),
       fixedWidth: widthSel ? Number(widthSel) : null,
       minLength: Math.max(0, Number($<HTMLInputElement>("apMin").value) || 0),
-      fillWidth: $<HTMLInputElement>("apFill").checked ? 3 : null,
+      fillWidth: $<HTMLInputElement>("apFill").checked ? 1.5 : null,
     });
     if (auto) {
       $<HTMLInputElement>("apThr").value = String(res.threshold);
@@ -2686,6 +2700,7 @@ function runAutoPunch(): void {
     }
     // 塗りを先 (下) に、線を後 (上) に縫う
     layer.elements = [...res.fills, ...res.strokes];
+    layer.oneStroke = $<HTMLInputElement>("apOne").checked;
     layer.visible = true;
     activeLayerId = layer.id;
     selection = [];

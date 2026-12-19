@@ -491,21 +491,38 @@ function smoothPx(p: [number, number][], closed: boolean, k = 2): [number, numbe
 export function autoPunch(input: AutoPunchInput, opts: AutoPunchOptions): AutoPunchResult {
   const { gray, w, h, cell, toMm } = input;
   const threshold = opts.threshold ?? Math.min(200, otsuThreshold(gray));
-  const minLength = opts.minLength ?? 1.5;
 
-  // 1-2. 線の画素
+  // 1. 線の画素
   const fg = new Uint8Array(w * h);
   for (let i = 0; i < gray.length; i++) fg[i] = gray[i] < threshold ? 1 : 0;
-  removeSpecks(fg, w, h, Math.max(4, Math.round((0.4 / cell) ** 2)));
 
-  // 3. 太さ
+  // 2-3. 太さ。ゴミ・ヒゲ・短い線・塗りにする太さの基準は、mm の固定値ではなく
+  //      「この絵の線の太さ」に合わせて決める (小さく置いた絵でも細部を捨てないように)
   const dt = distanceTransform(fg, w, h);
+  // 線の中心 (距離が周りより大きい「尾根」) の値の中央値 × 2。尾根の数は面積でなく長さに比例するので、
+  // 大きなベタ塗りがあっても普通の線の太さが基準になる
+  const lineW = (() => {
+    const v: number[] = [];
+    for (let y = 1; y < h - 1; y++)
+      for (let x = 1; x < w - 1; x++) {
+        const i = y * w + x;
+        const d = dt[i];
+        if (d < 1) continue;
+        if (d >= dt[i - 1] && d >= dt[i + 1] && d >= dt[i - w] && d >= dt[i + w]) v.push(d);
+      }
+    if (v.length === 0) return 2;
+    v.sort((a, b) => a - b);
+    return Math.max(2, 2 * v[v.length >> 1]);
+  })();
+  const speck = Math.max(4, Math.round((0.8 * lineW) ** 2 / 2));
+  removeSpecks(fg, w, h, speck);
 
   // 4. 太い部分は塗りに
   const fills: FillEl[] = [];
   let lineMask = fg;
   if (opts.fillWidth) {
-    const R = Math.max(2, Math.round(opts.fillWidth / 2 / cell));
+    // 普通の線の約 2.5 倍以上 (かつ fillWidth mm 以上) の太さの部分を塗りにする
+    const R = Math.max(2, Math.round(Math.max(2.5 * lineW, opts.fillWidth / cell) / 2));
     const core = new Uint8Array(w * h);
     let any = false;
     for (let i = 0; i < dt.length; i++)
@@ -529,7 +546,7 @@ export function autoPunch(input: AutoPunchInput, opts: AutoPunchOptions): AutoPu
       const cut = dilate(thickSq, N, 2, null);
       lineMask = new Uint8Array(w * h);
       for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) lineMask[y * w + x] = fg[y * w + x] && !cut[y * N + x] ? 1 : 0;
-      removeSpecks(lineMask, w, h, Math.max(4, Math.round((0.4 / cell) ** 2)));
+      removeSpecks(lineMask, w, h, speck);
     }
   }
 
@@ -545,11 +562,47 @@ export function autoPunch(input: AutoPunchInput, opts: AutoPunchOptions): AutoPu
     return v.length ? 2 * v[v.length >> 1] : 2;
   })();
   // 6. ヒゲ取り・つなぎ
-  const tidied = tidy(paths, nodeDeg, Math.max(medianWidthPx * 1.5, 0.8 / cell), Math.max(3, medianWidthPx * 1.5));
+  const tidied = tidy(paths, nodeDeg, Math.max(3, medianWidthPx * 1.5), Math.max(3, medianWidthPx * 1.5));
+  // 線の太さくらいより短いものは点のゴミ (指定があればそれより短い線も無視)
+  const minLength = Math.max(opts.minLength ?? 0, medianWidthPx * cell);
 
   // 7. 線にする
-  const strokes: StrokeEl[] = [];
+  // 細線化すると線の先が太さの半分ほど短くなるので、行き止まりの端は元の線の先まで伸ばす
+  const endCount = new Map<number, number>();
   for (const p of tidied) {
+    if (p.closed) continue;
+    for (const n of [p.a, p.b]) if (n >= 0) endCount.set(n, (endCount.get(n) ?? 0) + 1);
+  }
+  const extend = (pts: [number, number][], atEnd: boolean): [number, number][] => {
+    const q = atEnd ? pts : [...pts].reverse();
+    const tip = q[q.length - 1];
+    const back = q[Math.max(0, q.length - 4)];
+    const dx = tip[0] - back[0];
+    const dy = tip[1] - back[1];
+    const L = Math.hypot(dx, dy);
+    const r = (dt[Math.round(tip[1]) * w + Math.round(tip[0])] ?? 0) - 0.5;
+    if (L < 1e-6 || r <= 0) return pts;
+    // 伸ばした先も線の上にある所まで
+    let k = r;
+    while (k > 0) {
+      const ex = Math.round(tip[0] + (dx / L) * k);
+      const ey = Math.round(tip[1] + (dy / L) * k);
+      if (ex >= 0 && ey >= 0 && ex < w && ey < h && fg[ey * w + ex]) break;
+      k -= 0.5;
+    }
+    if (k <= 0) return pts;
+    const ext: [number, number] = [tip[0] + (dx / L) * k, tip[1] + (dy / L) * k];
+    return atEnd ? [...pts, ext] : [ext, ...pts];
+  };
+  const strokes: StrokeEl[] = [];
+  for (const p0 of tidied) {
+    let p = p0;
+    if (!p.closed && p.pts.length >= 2) {
+      let pts = p.pts;
+      if (p.b < 0 || endCount.get(p.b) === 1) pts = extend(pts, true);
+      if (p.a < 0 || endCount.get(p.a) === 1) pts = extend(pts, false);
+      p = { ...p, pts };
+    }
     if (p.pts.length < 2) continue;
     const lenMm = plen(p.pts) * cell;
     if (lenMm < minLength) continue;

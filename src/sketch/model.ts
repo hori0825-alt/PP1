@@ -73,6 +73,8 @@ export interface StitchesEl {
   /** 針を落とす位置 (mm)。この順に縫う */
   points: Vec[];
   color: ThreadRef;
+  /** 一筆書きで作った縫い目 (縫う直前に作るもので、保存はしない) */
+  route?: boolean;
 }
 
 /** 縫う部品 */
@@ -96,6 +98,12 @@ export interface Layer {
   elements: Element[];
   /** オートパンチで作ったレイヤーなら、元にした画像 (ImageEl) の id。実行し直すとこのレイヤーを置き換える */
   autoFrom?: string;
+  /**
+   * 線を糸を切らずに一筆書きで縫う。つながった線は1本の道順にまとめ、
+   * 同じ所を2度通るときは先に細い移動の縫い目、最後に本番の縫い目を重ねる。
+   * 離れた部分どうしは糸切りせず渡り糸でつなぐ
+   */
+  oneStroke?: boolean;
 }
 
 export type TrimPolicy = "auto" | "fewer" | "always";

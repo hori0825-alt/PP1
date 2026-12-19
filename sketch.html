@@ -173,8 +173,9 @@
           <option value="2">2mm (サテン)</option>
         </select>
       </div>
-      <div class="apRow"><span>これより短い線は無視 (mm)</span><input id="apMin" type="number" min="0" max="20" step="0.5" value="1.5" /></div>
-      <label class="tog apRow"><input id="apFill" type="checkbox" checked /> 太い黒い部分 (3mm 以上) は塗りにする</label>
+      <div class="apRow"><span>これより短い線は無視 (mm, 0 = 自動)</span><input id="apMin" type="number" min="0" max="20" step="0.5" value="0" /></div>
+      <label class="tog apRow"><input id="apFill" type="checkbox" checked /> 太い黒い部分 (線の約2.5倍以上の太さ) は塗りにする</label>
+      <label class="tog apRow"><input id="apOne" type="checkbox" checked /> 糸を切らずに一筆書きで縫う</label>
       <div class="apRow"><span>糸の色</span><span id="apColor" class="apSwatch"></span><small>(左の「色」で変えられます)</small></div>
       <p id="apInfo" class="note"></p>
       <div class="row"><button id="apRun" class="primary">オートパンチを実行</button></div>
