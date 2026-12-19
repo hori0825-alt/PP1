@@ -77,7 +77,7 @@ import {
   type Vec,
 } from "./model";
 
-const SKETCH_VERSION = "1.8.1";
+const SKETCH_VERSION = "1.8.2";
 const STITCH_LIMIT = 12000;
 const SAVE_KEY = "pp1-sketch:doc";
 const UNDERLAY_KEY = "pp1-sketch:underlay";
@@ -522,6 +522,22 @@ function drawImageEl(el: ImageEl, px: number): void {
   ctx.restore();
 }
 
+/** 刺繍プレビューで糸1本を描く太さ (mm) */
+function threadWidth(px: number): number {
+  return Math.max(0.22, 1.1 * px);
+}
+
+/** 糸で描く線 (ランニング・3重ぬい) の表示の太さ (mm) */
+function lineThreadWidth(style: StrokeStyle, px: number): number {
+  return threadWidth(px) * (style === "triple" ? 2 : 1);
+}
+
+/** 描いている最中の線の表示の太さ (mm)。仕上がりと同じ太さにする */
+function penDrawWidth(width: number, px: number, closed: boolean): number {
+  const style = resolveStrokeStyle({ kind: "stroke", id: "", points: [], closed, width, style: "auto", color });
+  return style === "satin" ? Math.max(width, 1.2 * px) : lineThreadWidth(style, px);
+}
+
 function drawElement(el: Element, alpha: number, px: number, offset?: Vec): void {
   if (el.kind === "image") return drawImageEl(el, px);
   ctx.save();
@@ -538,14 +554,17 @@ function drawElement(el: Element, alpha: number, px: number, offset?: Vec): void
     ctx.lineJoin = "round";
     ctx.stroke(path);
   } else {
+    const style = resolveStrokeStyle(el);
+    const threadLine = style !== "satin";
     ctx.strokeStyle = rgb(el.color, alpha);
-    ctx.lineWidth = Math.max(el.width, 1.2 * px);
+    // ランニング・3重ぬいは糸で描く線なので、刺繍プレビューと同じ太さで描く
+    // (ランニング = 糸1本、3重ぬい = 糸2本分)。サテンは線の太さの帯になる
+    ctx.lineWidth = threadLine ? lineThreadWidth(style, px) : Math.max(el.width, 1.2 * px);
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
-    if (resolveStrokeStyle(el) === "running") ctx.setLineDash([doc.settings.runLen * 0.75, doc.settings.runLen * 0.25]);
     if (el.points.length === 1) {
       ctx.beginPath();
-      ctx.arc(el.points[0].x, el.points[0].y, Math.max(el.width / 2, px), 0, Math.PI * 2);
+      ctx.arc(el.points[0].x, el.points[0].y, threadLine ? lineThreadWidth(style, px) : Math.max(el.width / 2, px), 0, Math.PI * 2);
       ctx.fillStyle = rgb(el.color, alpha);
       ctx.fill();
     } else {
@@ -712,14 +731,18 @@ function drawStitches(px: number): void {
   const end = Math.min(playerPos, flat.length);
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
+  // 3重ぬいは糸が3回重なって太く見えるので、糸2本分の太さで描く (描く画面と同じ)
+  const heavy = new Uint8Array(flat.length);
+  for (const q of res.seq) if (q.styleLabel === "3重") heavy.fill(1, q.from, q.to);
   let i = 1;
   while (i < end) {
     // 同じブロックの通常ステッチをまとめて1パスで描く
     const b = flat[i].block;
     const dimmed = sel ? !(i >= sel.from && i < sel.to) : false;
+    const h = heavy[i];
     ctx.beginPath();
     let any = false;
-    while (i < end && flat[i].block === b && (sel ? !(i >= sel.from && i < sel.to) === dimmed : true)) {
+    while (i < end && flat[i].block === b && heavy[i] === h && (sel ? !(i >= sel.from && i < sel.to) === dimmed : true)) {
       const a = flat[i - 1];
       const p = flat[i];
       if (p.move === 0) {
@@ -731,7 +754,7 @@ function drawStitches(px: number): void {
     }
     if (any) {
       ctx.strokeStyle = rgb(blocks[b].thread, dimmed ? 0.18 : 1);
-      ctx.lineWidth = Math.max(0.22, 1.1 * px);
+      ctx.lineWidth = threadWidth(px) * (h ? 2 : 1);
       ctx.stroke();
     }
   }
@@ -1698,7 +1721,8 @@ function drawGesturePreview(px: number): void {
       ctx.lineWidth = 1.5 * px;
     } else {
       ctx.strokeStyle = rgb(color);
-      ctx.lineWidth = Math.max(penWidth, 1.2 * px);
+      // 描いている最中も、仕上がりと同じ太さで
+      ctx.lineWidth = penDrawWidth(penWidth, px, false);
     }
     ctx.stroke();
   } else if (tool === "ellipse" || tool === "rect") {
@@ -1711,7 +1735,7 @@ function drawGesturePreview(px: number): void {
       ctx.fill();
     } else {
       ctx.strokeStyle = rgb(color);
-      ctx.lineWidth = penWidth;
+      ctx.lineWidth = penDrawWidth(penWidth, px, true);
       ctx.stroke();
     }
   }
