@@ -16,7 +16,6 @@ import type { ColorBlock, Point, StitchPlan, StitchRun } from "../core/types";
 import { postprocessRun } from "../stitch/postprocess";
 import { knockOutLayers } from "./knockout";
 import { mergeSameColorFills } from "./merge";
-import { buildGraph, components, routeComponent, stepPoints } from "./onestroke";
 import { runningStitch } from "../stitch/running";
 import { resamplePolyline, satinAlongPath } from "../stitch/satin";
 import { tatamiFill } from "../stitch/tatami";
@@ -43,7 +42,6 @@ import {
   type Layer,
   type SketchDoc,
   type SketchSettings,
-  type StitchesEl,
   type StrokeEl,
   type ThreadRef,
   type Vec,
@@ -178,11 +176,9 @@ export function planOrder(layers: Layer[]): Unit[] {
       }
       for (const ck of colorOrder) {
         const remaining = group.filter((e) => colorKey(e.color) === ck);
-        // 一筆書きの縫い目は、作ったときに近い順に並べてあるのでその順のまま
-        const keep = remaining.every((e) => e.kind === "stitches" && e.route);
         while (remaining.length > 0) {
         let bi = 0;
-        if (pos && !keep) {
+        if (pos) {
           let bd = Infinity;
           for (let i = 0; i < remaining.length; i++) {
             const d = entryDistance(remaining[i], pos);
@@ -267,92 +263,6 @@ function stitchStroke(u: Unit, s: SketchSettings, warnings: string[]): StitchRun
     runs.push(...res.runs);
   }
   return runs;
-}
-
-// ------------------------------------------------------------------ 一筆書き
-
-/** 線の一部 (道順の1区間) の針の位置。real でなければ細かい移動の縫い目 */
-function stepNeedles(stroke: StrokeEl, pts: Vec[], real: boolean, s: SketchSettings, warnings: string[]): Point[] {
-  if (polylineLength(pts) < 0.3) return pts.map(toU);
-  if (!real) {
-    // 移動: 本番の縫い目の下に隠れる細い縫い目 (線に沿って)
-    const curve = smoothCurve(pts, false);
-    return resampleAdaptive(curve, Math.min(2.5, Math.max(1.5, s.runLen)), 1.0, 0.1).map(toU);
-  }
-  const tmp: StrokeEl = { ...stroke, points: pts, closed: false };
-  const u: Unit = { el: tmp, layer: null as unknown as Layer, entry: pts[0], exit: pts[pts.length - 1], reversed: false, rotate: 0 };
-  return stitchStroke(u, s, warnings).flatMap((r) => r.stitches);
-}
-
-/** 針の列をつなぐ (離れていれば間に針を落とす) */
-function appendNeedles(out: Point[], add: Point[]): void {
-  for (const p of add) {
-    const last = out[out.length - 1];
-    if (last && last.x === p.x && last.y === p.y) continue;
-    if (last && Math.hypot(p.x - last.x, p.y - last.y) >= mm(2)) out.push(...walkPoints(last, p));
-    out.push(p);
-  }
-}
-
-/**
- * 一筆書きのレイヤーの線を、つながった部分ごとに1本の縫い目 (StitchesEl) にする。
- * 部分どうしは近い順に並べる。
- */
-export function expandOneStroke(layers: Layer[], s: SketchSettings, warnings: string[] = []): Layer[] {
-  return layers.map((layer) => {
-    if (!layer.oneStroke || !layer.visible) return layer;
-    const strokes = layer.elements.filter((e): e is StrokeEl => e.kind === "stroke" && e.points.length >= 1);
-    if (strokes.length === 0) return layer;
-    const out: Layer["elements"] = layer.elements.filter((e) => e.kind !== "stroke");
-    const colors: string[] = [];
-    for (const st of strokes) if (!colors.includes(colorKey(st.color))) colors.push(colorKey(st.color));
-    for (const ck of colors) {
-      const group = strokes.filter((st) => colorKey(st.color) === ck);
-      const tol = 0.5;
-      const g = buildGraph(group, tol);
-      const comps = components(g);
-      // 1点だけの線 (タップ) はグラフに入らないのでそのまま
-      for (const st of group) if (st.points.length === 1) out.push(st);
-      // 左上から始める
-      let pos: Vec | null = g.nodes.reduce<Vec | null>((b, n) => (!b || n.x + n.y < b.x + b.y ? n : b), null);
-      const left = comps.slice();
-      while (left.length) {
-        // 今の位置にいちばん近い部分から
-        let bi = 0;
-        if (pos) {
-          let bd = Infinity;
-          left.forEach((c, i) => {
-            for (const id of c) {
-              const e = g.edges[id];
-              const d = Math.min(dist(pos!, g.nodes[e.a]), dist(pos!, g.nodes[e.b]));
-              if (d < bd) {
-                bd = d;
-                bi = i;
-              }
-            }
-          });
-        }
-        const comp = left.splice(bi, 1)[0];
-        const steps = routeComponent(g, comp, pos);
-        const needles: Point[] = [];
-        for (const st of steps) {
-          const e = g.edges[st.edge];
-          appendNeedles(needles, stepNeedles(e.stroke, stepPoints(g, st), st.real, s, warnings));
-        }
-        if (needles.length < 2) continue;
-        const el: StitchesEl = {
-          kind: "stitches",
-          id: g.edges[comp[0]].stroke.id,
-          points: needles.map(toMm),
-          color: group[0].color,
-          route: true,
-        };
-        out.push(el);
-        pos = el.points[el.points.length - 1];
-      }
-    }
-    return { ...layer, elements: out };
-  });
 }
 
 function toRegion(el: FillEl): Region {
@@ -474,8 +384,7 @@ export function compileSketch(doc: SketchDoc): CompileResult {
   const warnings: string[] = [];
   // 同じレイヤーの同じ色でつながった塗りは1つの面にまとめ、
   // 重なった塗りは下になる部分を縫わない (厚くならないように)
-  // 一筆書きのレイヤーの線は、つながった部分ごとに1本の道順にする
-  const units = planOrder(expandOneStroke(knockOutLayers(mergeSameColorFills(doc.layers)), s, warnings));
+  const units = planOrder(knockOutLayers(mergeSameColorFills(doc.layers)));
   const covers = buildCovers(units);
 
   const blocks: ColorBlock[] = [];
@@ -544,8 +453,8 @@ export function compileSketch(doc: SketchDoc): CompileResult {
       } else if (
         s.trimPolicy === "fewer" ||
         (s.trimPolicy === "auto" && joinMm < s.trimDistance) ||
-        // 一筆書きのレイヤーの中では糸を切らない
-        (u.layer.oneStroke && prevLayer === u.layer)
+        // 「糸切りなし」のレイヤーの中では糸を切らず、渡り糸で次の線へ移る
+        (u.layer.noTrim && prevLayer === u.layer)
       ) {
         runs[0] = { ...runs[0], connection: "jump" };
         join = "jump";
@@ -574,7 +483,7 @@ export function compileSketch(doc: SketchDoc): CompileResult {
     prevLayer = u.layer;
 
     const style =
-      el.kind === "fill" ? "タタミ" : el.kind === "stitches" ? (el.route ? "一筆書き" : "縫い目") : styleLabel(resolveStrokeStyle(el));
+      el.kind === "fill" ? "タタミ" : el.kind === "stitches" ? "縫い目" : styleLabel(resolveStrokeStyle(el));
     seqMeta.push({
       objectId,
       elementId: el.id,

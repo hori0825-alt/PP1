@@ -77,7 +77,7 @@ import {
   type Vec,
 } from "./model";
 
-const SKETCH_VERSION = "1.8.0";
+const SKETCH_VERSION = "1.8.1";
 const STITCH_LIMIT = 12000;
 const SAVE_KEY = "pp1-sketch:doc";
 const UNDERLAY_KEY = "pp1-sketch:underlay";
@@ -2117,17 +2117,17 @@ function renderLayers(): void {
       layer.order = layer.order === "auto" ? "manual" : "auto";
       changed();
     });
-    // 線を糸を切らずに一筆書きで縫う
+    // 糸切りなし: レイヤーの中では糸を切らず、渡り糸で次の線へ
     const one = document.createElement("button");
-    one.className = "ordBtn" + (layer.oneStroke ? " on" : "");
-    one.textContent = layer.oneStroke ? "一筆" : "糸切り";
-    one.title = "線の縫い方: 一筆 (糸を切らずに一筆書き) / 糸切り (線ごとに糸を切る)";
+    one.className = "ordBtn" + (layer.noTrim ? " on" : "");
+    one.textContent = layer.noTrim ? "切らない" : "糸切り";
+    one.title = "線から線への移り方: 切らない (渡り糸で移る) / 糸切り (離れていれば糸を切る)";
     one.addEventListener("click", (ev) => {
       ev.stopPropagation();
       beginChange();
-      layer.oneStroke = !layer.oneStroke;
+      layer.noTrim = !layer.noTrim;
       changed();
-      toast(layer.oneStroke ? "このレイヤーの線は糸を切らずに一筆書きで縫います" : "このレイヤーの線は線ごとに糸を切って縫います");
+      toast(layer.noTrim ? "このレイヤーでは糸を切らず、渡り糸で次の線へ移ります" : "このレイヤーでは離れた線へ移るときに糸を切ります");
     });
     const lock = document.createElement("button");
     lock.textContent = layer.locked ? "🔒" : "🔓";
@@ -2700,7 +2700,7 @@ function runAutoPunch(): void {
     }
     // 塗りを先 (下) に、線を後 (上) に縫う
     layer.elements = [...res.fills, ...res.strokes];
-    layer.oneStroke = $<HTMLInputElement>("apOne").checked;
+    layer.noTrim = $<HTMLInputElement>("apOne").checked;
     layer.visible = true;
     activeLayerId = layer.id;
     selection = [];

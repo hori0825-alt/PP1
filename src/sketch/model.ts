@@ -73,8 +73,6 @@ export interface StitchesEl {
   /** 針を落とす位置 (mm)。この順に縫う */
   points: Vec[];
   color: ThreadRef;
-  /** 一筆書きで作った縫い目 (縫う直前に作るもので、保存はしない) */
-  route?: boolean;
 }
 
 /** 縫う部品 */
@@ -99,11 +97,10 @@ export interface Layer {
   /** オートパンチで作ったレイヤーなら、元にした画像 (ImageEl) の id。実行し直すとこのレイヤーを置き換える */
   autoFrom?: string;
   /**
-   * 線を糸を切らずに一筆書きで縫う。つながった線は1本の道順にまとめ、
-   * 同じ所を2度通るときは先に細い移動の縫い目、最後に本番の縫い目を重ねる。
-   * 離れた部分どうしは糸切りせず渡り糸でつなぐ
+   * 糸切りなし: レイヤーの中では糸を切らず、線から線へ渡り糸で移る
+   * (線は1本ずつ縫い、同じ所を2度通らない)。オートパンチのレイヤーは最初からオン
    */
-  oneStroke?: boolean;
+  noTrim?: boolean;
 }
 
 export type TrimPolicy = "auto" | "fewer" | "always";
@@ -236,6 +233,13 @@ function parseDocObject(raw: Partial<SketchDoc>): SketchDoc {
   if ((raw.settings?.settingsRev ?? 1) < 2) {
     if (settings.trimDistance === 10) settings.trimDistance = 2;
     settings.settingsRev = 2;
+  }
+  // v1.8.0 の「一筆書き」は「糸切りなし」に置き換えた
+  for (const l of raw.layers as (Layer & { oneStroke?: boolean })[]) {
+    if (l.oneStroke !== undefined) {
+      if (l.noTrim === undefined) l.noTrim = l.oneStroke;
+      delete l.oneStroke;
+    }
   }
   return {
     app: "pp1-sketch",
